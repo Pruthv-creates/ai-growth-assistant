@@ -1,0 +1,22 @@
+[theme]
+base = "light"
+primaryColor = "#3b4cff"
+backgroundColor = "#fff4e0"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#000000"
+borderColor = "#000000"
+baseRadius = "0.3rem"
+font = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+codeFont = "Space Mono:https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap"
+showWidgetBorder = true
+
+[theme.sidebar]
+backgroundColor = "#c9f0ff"
+secondaryBackgroundColor = "#ffffff"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+data/clean/
+.streamlit/secrets.toml
+.git/
+docs/

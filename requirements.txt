@@ -1,0 +1,13 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+streamlit>=1.40
+pandas>=2.0
+numpy>=1.26
+scikit-learn>=1.4
+plotly>=5.20
+sentence-transformers>=3.0
+transformers>=4.40
+torch==2.15.0+cpu; sys_platform == "linux"
+torch>=2.2; sys_platform != "linux"
+faiss-cpu>=1.8
+groq>=0.9
+python-dotenv>=1.0
