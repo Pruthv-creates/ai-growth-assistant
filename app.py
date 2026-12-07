@@ -394,6 +394,14 @@ with tabs[1]:
         st.dataframe(log.rename(columns={"step": "Step", "detail": "What was done", "rows": "Rows affected"}),
                      width="stretch", hide_index=True, height=36 * (len(log) + 1) + 4,
                      column_config={"What was done": st.column_config.TextColumn(width="large")})
+    if not cl.dropped.empty:
+        with st.expander(f"Dropped rows ({len(cl.dropped)}): exactly as they were in the file"):
+            st.dataframe(cl.dropped.rename(columns={"csv_line": "CSV line", "reason": "Why it was dropped"}),
+                         width="stretch", hide_index=True)
+    if "is_outlier" in df and df["is_outlier"].any():
+        with st.expander(f"Flagged outliers ({int(df['is_outlier'].sum())}): kept, but worth a look"):
+            st.dataframe(df.loc[df["is_outlier"], ["post_id", "timestamp", "caption", "likes", "comments", "reach",
+                                                   "engagement_rate"]], width="stretch", hide_index=True)
     l, r = st.columns([1, 2])
     with l:
         st.markdown("**Column mapping**")
@@ -482,11 +490,14 @@ with tabs[3]:
 # ------------------------------------------------------------------ trends
 with tabs[4]:
     st.subheader("📈 Topic discovery + trend detection")
+    k_how = "chosen by silhouette" if k is None else f"set by you; auto would pick {b.cluster_info['auto_k']}"
     st.caption(f"Captions embedded with `{b.embedder.mode}`, clustered with KMeans (k={b.cluster_info['k']}, "
-               "chosen by silhouette), labelled with c-TF-IDF. Status compares the last 6 weeks with earlier posts.")
-    cols = st.columns(min(len(tr), 4))
+               f"{k_how}), labelled with c-TF-IDF. Status compares the last 6 weeks with earlier posts.")
+    per_row = min(len(tr), 4)
     for idx, t in enumerate(tr.itertuples()):
-        with card(cols[idx % len(cols)]):
+        if idx % per_row == 0:  # a fresh row of columns each time, so cards in a row share one height
+            cols = st.columns(per_row)
+        with card(cols[idx % per_row]):
             st.markdown(f"{status_pill(t.status)}", unsafe_allow_html=True)
             st.markdown(f"**{t.topic}**")
             st.caption(f"{t.posts} posts · {pct(t.avg_engagement_rate)} avg ER · {t.recent_vs_earlier} recently")
@@ -512,11 +523,19 @@ with tabs[4]:
         fig.update_traces(line=dict(width=2))
         chart(fig, pct_y=True, height=440)
     if b.cluster_info["silhouette"]:
-        with st.expander("How k was chosen (silhouette score)"):
+        k_now, k_auto = b.cluster_info["k"], b.cluster_info["auto_k"]
+        with st.expander(f"How k was chosen (silhouette score) · k={k_now}" + ("" if k_now == k_auto else f", auto would pick {k_auto}")):
             sil = pd.DataFrame(b.cluster_info["silhouette"].items(), columns=["k", "silhouette"])
             fig = px.line(sil, x="k", y="silhouette", markers=True)
             fig.update_traces(line=dict(width=2, color=BLUE), marker=dict(size=9))
+            cur = sil[sil["k"] == k_now]
+            if not cur.empty:
+                fig.add_scatter(x=cur["k"], y=cur["silhouette"], mode="markers+text", text=["in use"],
+                                textposition="top center", showlegend=False,
+                                marker=dict(size=16, color="#ff90e8", line=dict(width=2, color="#000")))
             chart(fig, height=280)
+            st.caption("Higher = posts sit closer to their own topic than to the next one. "
+                       "Below about 0.25 the topics overlap, so treat them as rough themes.")
     st.markdown("##### Audience sentiment (Hugging Face model on comments)")
     if b.sentiment.empty:
         st.info("This dataset has no comment text, so there's nothing to score. The demo dataset includes comments.")

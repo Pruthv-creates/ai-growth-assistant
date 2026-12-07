@@ -1,0 +1,31 @@
+name: Keep Streamlit app awake
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # every 6 hours (GitHub may start scheduled runs a few minutes late)
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Visit the app
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: python .github/keepalive.py
+      - name: Keep screenshot if it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keepalive-failed
+          path: keepalive-failed.png
+          if-no-files-found: ignore

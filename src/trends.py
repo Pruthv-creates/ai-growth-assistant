@@ -48,10 +48,8 @@ def _readable_label(ranked_terms, n: int = 3) -> str:
 
 
 def cluster_topics(df: pd.DataFrame, vecs: np.ndarray, k: int | None = None) -> tuple[pd.DataFrame, dict]:
-    if k is None:
-        k, sil = choose_k(vecs)
-    else:
-        sil = {}
+    auto_k, sil = choose_k(vecs)  # scored even when k is fixed, so a manual k can be compared with auto
+    k = k or auto_k
     km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(vecs)
     out = df.copy()
     out["cluster"] = km.labels_
@@ -65,7 +63,7 @@ def cluster_topics(df: pd.DataFrame, vecs: np.ndarray, k: int | None = None) -> 
     for row, cid in enumerate(docs.index):
         labels[cid] = _readable_label(terms[np.argsort(-X[row].toarray().ravel())[:12]])
     out["topic"] = out["cluster"].map(labels)
-    return out, {"k": k, "silhouette": sil, "labels": labels, "centroids": km.cluster_centers_}
+    return out, {"k": k, "auto_k": auto_k, "silhouette": sil, "labels": labels, "centroids": km.cluster_centers_}
 
 
 def trend_table(df: pd.DataFrame, recent_weeks: int = 6) -> pd.DataFrame:

@@ -49,6 +49,7 @@ class CleanResult:
     log: list[dict] = field(default_factory=list)  # {"step", "detail", "rows"}
     mapping: dict[str, str | None] = field(default_factory=dict)
     rows_in: int = 0
+    dropped: pd.DataFrame = field(default_factory=pd.DataFrame)  # removed rows, as they were in the file
 
     @property
     def rows_out(self) -> int:
@@ -152,6 +153,11 @@ def clean(raw: pd.DataFrame, mapping: dict[str, str | None] | None = None) -> Cl
     def note(step: str, detail: str, rows: int | None = None):
         log.append({"step": step, "detail": detail, "rows": rows})
 
+    dropped: list[tuple[int, str]] = []  # (original row position, reason)
+
+    def drop(mask: pd.Series, reason: str):
+        dropped.extend((int(r), reason) for r in out.loc[mask, "_row"])
+
     raw = raw.copy()
     raw.columns = [str(c).strip() for c in raw.columns]
     raw = raw.astype(str).replace({"nan": "", "None": ""})
@@ -229,6 +235,7 @@ def clean(raw: pd.DataFrame, mapping: dict[str, str | None] | None = None) -> Cl
             note("Parse dates", f"Read {mixed} different date formats into one.")
         out["timestamp"] = ts
         if bad:
+            drop(ts.isna(), "Missing or unreadable date")
             out = out[ts.notna()]
             note("Drop rows", "Rows with a missing or unreadable date.", bad)
     else:
@@ -275,10 +282,12 @@ def clean(raw: pd.DataFrame, mapping: dict[str, str | None] | None = None) -> Cl
     empty = out["caption"].str.len() == 0
     if empty.any():
         note("Drop rows", "Rows with an empty caption.", int(empty.sum()))
+        drop(empty, "Empty caption")
         out = out[~empty]
     zero = out["reach"] <= 0
     if zero.any():
         note("Drop rows", "Rows with zero reach (engagement rate undefined).", int(zero.sum()))
+        drop(zero, "Zero reach (engagement rate undefined)")
         out = out[~zero]
     impossible = out[["likes", "comments", "saves", "shares"]].sum(axis=1) > out["reach"] * 5
     if impossible.any():
@@ -293,6 +302,7 @@ def clean(raw: pd.DataFrame, mapping: dict[str, str | None] | None = None) -> Cl
     dup |= out.duplicated(subset=["timestamp", "caption"], keep="last")
     if dup.any():
         note("Remove duplicates", "Same post appearing more than once (kept the latest copy).", int(dup.sum()))
+        drop(dup, "Duplicate post (a later copy was kept)")
         out = out[~dup]
     out = out.reset_index(drop=True)
 
@@ -311,6 +321,12 @@ def clean(raw: pd.DataFrame, mapping: dict[str, str | None] | None = None) -> Cl
     if len(out) < 10:
         raise ValueError(f"Only {len(out)} usable posts after cleaning; need at least 10.")
     res.df = out[TARGETS + ["is_outlier"]]
+    if dropped:
+        rows, reasons = zip(*dropped)
+        d = raw.iloc[list(rows)].copy()
+        d.insert(0, "reason", reasons)
+        d.insert(0, "csv_line", [r + 2 for r in rows])  # +1 for the header, +1 to count from 1
+        res.dropped = d.sort_values("csv_line").reset_index(drop=True)
     note("Done", f"{res.rows_in} rows in → {len(out)} clean posts.", len(out))
     return res
 
