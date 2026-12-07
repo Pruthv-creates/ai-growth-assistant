@@ -20,7 +20,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Visit the app
         env:
-          APP_URL: ${{ vars.APP_URL }}
+          APP_URL: ${{ vars.APP_URL || secrets.APP_URL }}
         run: python .github/keepalive.py
       - name: Keep screenshot if it failed
         if: failure()
