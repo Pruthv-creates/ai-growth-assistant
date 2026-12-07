@@ -200,14 +200,19 @@ def insight(col, label, value, sub=""):
                     f'<div class="insight-s">{sub}</div>', unsafe_allow_html=True)
 
 
+# Bump when src/ changes what a Bundle holds: it is part of the cache key, so a redeploy never serves
+# objects built by older code (Streamlit Cloud can reload the code without clearing st.cache_resource).
+PIPELINE_VERSION = "2"
+
+
 @st.cache_resource(show_spinner="Cleaning data, then running the NLP pipeline (embeddings, topics, trends, sentiment)…")
-def load_bundle(csv_bytes: bytes, k: int | None, mapping_json: str):
+def load_bundle(csv_bytes: bytes, k: int | None, mapping_json: str, version: str = ""):
     return pipeline.build_from_bytes(csv_bytes, k=k, mapping=json.loads(mapping_json) or None)
 
 
 @st.cache_resource(show_spinner="Indexing the knowledge base into the vector store…")
-def load_assistant(csv_bytes: bytes, k: int | None, mapping_json: str, api_key: str, model: str):
-    b = load_bundle(csv_bytes, k, mapping_json)
+def load_assistant(csv_bytes: bytes, k: int | None, mapping_json: str, api_key: str, model: str, version: str = ""):
+    b = load_bundle(csv_bytes, k, mapping_json, PIPELINE_VERSION)
     llm = LLM(api_key=api_key or None, model=model)
     return pipeline.make_assistant(b, llm=llm), llm
 
@@ -252,11 +257,11 @@ with st.sidebar:
 
 mapping_json = json.dumps(mapping, sort_keys=True)
 try:
-    b = load_bundle(csv_bytes, k, mapping_json)
+    b = load_bundle(csv_bytes, k, mapping_json, PIPELINE_VERSION)
 except ValueError as e:
     st.error(f"Couldn't use this file: {e}")
     st.stop()
-assistant, llm = load_assistant(csv_bytes, k, mapping_json, api_key, model)
+assistant, llm = load_assistant(csv_bytes, k, mapping_json, api_key, model, PIPELINE_VERSION)
 df = b.df
 cl = b.cleaning
 has_hours = len(b.times["by_hour"]) > 0
@@ -394,9 +399,10 @@ with tabs[1]:
         st.dataframe(log.rename(columns={"step": "Step", "detail": "What was done", "rows": "Rows affected"}),
                      width="stretch", hide_index=True, height=36 * (len(log) + 1) + 4,
                      column_config={"What was done": st.column_config.TextColumn(width="large")})
-    if not cl.dropped.empty:
-        with st.expander(f"Dropped rows ({len(cl.dropped)}): exactly as they were in the file"):
-            st.dataframe(cl.dropped.rename(columns={"csv_line": "CSV line", "reason": "Why it was dropped"}),
+    dropped = getattr(cl, "dropped", pd.DataFrame())
+    if not dropped.empty:
+        with st.expander(f"Dropped rows ({len(dropped)}): exactly as they were in the file"):
+            st.dataframe(dropped.rename(columns={"csv_line": "CSV line", "reason": "Why it was dropped"}),
                          width="stretch", hide_index=True)
     if "is_outlier" in df and df["is_outlier"].any():
         with st.expander(f"Flagged outliers ({int(df['is_outlier'].sum())}): kept, but worth a look"):
@@ -490,7 +496,7 @@ with tabs[3]:
 # ------------------------------------------------------------------ trends
 with tabs[4]:
     st.subheader("📈 Topic discovery + trend detection")
-    k_how = "chosen by silhouette" if k is None else f"set by you; auto would pick {b.cluster_info['auto_k']}"
+    k_how = "chosen by silhouette" if k is None else f"set by you; auto would pick {b.cluster_info.get('auto_k', '?')}"
     st.caption(f"Captions embedded with `{b.embedder.mode}`, clustered with KMeans (k={b.cluster_info['k']}, "
                f"{k_how}), labelled with c-TF-IDF. Status compares the last 6 weeks with earlier posts.")
     per_row = min(len(tr), 4)
@@ -523,7 +529,7 @@ with tabs[4]:
         fig.update_traces(line=dict(width=2))
         chart(fig, pct_y=True, height=440)
     if b.cluster_info["silhouette"]:
-        k_now, k_auto = b.cluster_info["k"], b.cluster_info["auto_k"]
+        k_now, k_auto = b.cluster_info["k"], b.cluster_info.get("auto_k", b.cluster_info["k"])
         with st.expander(f"How k was chosen (silhouette score) · k={k_now}" + ("" if k_now == k_auto else f", auto would pick {k_auto}")):
             sil = pd.DataFrame(b.cluster_info["silhouette"].items(), columns=["k", "silhouette"])
             fig = px.line(sil, x="k", y="silhouette", markers=True)
